@@ -24,8 +24,8 @@
     "conformance:sync": "node scripts/sync-jse-corpus.mjs"
   },
   "devDependencies": {
-    "@changesets/cli": "3.0.3",
-    "@types/node": "^26.6.6",
+    "@changesets/cli": "3.1.0",
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
   }
 }
