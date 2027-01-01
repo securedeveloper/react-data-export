@@ -132,6 +132,55 @@ describe('useExcelExport', () => {
     expect(stateText()).toBe('idle|-|-');
   });
 
+  // RDE-9 item 1: the hook's listener on a caller's signal is removed when its export settles.
+  it.each([
+    ['', false],
+    [' (StrictMode)', true],
+  ])('a long-lived signal keeps no listener after exports settle%s', async (_label, strict) => {
+    const api: { current: UseExcelExport | null } = { current: null };
+    const page = new AbortController();
+    const added: unknown[] = [];
+    const removed: unknown[] = [];
+    const add = page.signal.addEventListener.bind(page.signal);
+    const remove = page.signal.removeEventListener.bind(page.signal);
+    page.signal.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: AddEventListenerOptions | boolean) => {
+      if (type === 'abort') added.push(fn);
+      add(type, fn, opts);
+    }) as typeof page.signal.addEventListener;
+    page.signal.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: EventListenerOptions | boolean) => {
+      if (type === 'abort') removed.push(fn);
+      remove(type, fn, opts);
+    }) as typeof page.signal.removeEventListener;
+    const probe = <HookProbe api={api} defaults={{ signal: page.signal, download: false }} />;
+    render(strict ? <StrictMode>{probe}</StrictMode> : probe);
+
+    // One error, one aborted through the hook's abort(), three done.
+    await act(async () => {
+      await api.current!.exportDataset(people, { name: 'bad/name' }).catch(() => undefined);
+    });
+    let aborted!: Promise<ExportResult>;
+    act(() => {
+      aborted = api.current!.exportDataset(people);
+      api.current!.abort();
+    });
+    await act(async () => {
+      await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+    });
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        await api.current!.exportDataset(people, { filename: `run${i}` });
+      });
+    }
+    expect(added).toHaveLength(5);
+    expect(removed).toHaveLength(5);
+    expect(new Set(removed)).toEqual(new Set(added));
+    expect(stateText()).toBe('done|run2.xlsx|-');
+
+    // Aborting the page's signal now reaches no export and changes nothing.
+    act(() => page.abort(new Error('page closed')));
+    expect(stateText()).toBe('done|run2.xlsx|-');
+  });
+
   it('unmounting aborts running exports and updates no state', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const api: { current: UseExcelExport | null } = { current: null };

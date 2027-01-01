@@ -78,9 +78,12 @@ export function useExportRunner(defaults?: ExportOptions): ExportRunner {
       const merged: ExportOptions = { ...defaultsRef.current, ...options };
       const controller = new AbortController();
       const external = merged.signal;
+      // Removed in settle: a long-lived signal (one per page, say) would
+      // otherwise keep a listener, and this export's controller, per export.
+      const forward = (): void => controller.abort(external?.reason);
       if (external) {
         if (external.aborted) controller.abort(external.reason);
-        else external.addEventListener('abort', () => controller.abort(external.reason), { once: true });
+        else external.addEventListener('abort', forward, { once: true });
       }
       controllers.current.add(controller);
       running.current += 1;
@@ -95,6 +98,7 @@ export function useExportRunner(defaults?: ExportOptions): ExportRunner {
       };
 
       const settle = (outcome: ExportStatus, patch: Partial<State>): void => {
+        external?.removeEventListener('abort', forward);
         controllers.current.delete(controller);
         running.current -= 1;
         if (id === latestId.current) latestOutcome.current = outcome;
