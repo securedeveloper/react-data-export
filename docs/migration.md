@@ -81,7 +81,7 @@ The files it writes match 0.6.0's output. The tests compare it, cell by cell, wi
 
 What it does **not** reproduce, on purpose:
 - **One download under StrictMode:** `hideElement` downloads after mount, not in the constructor.
-- **`fileExtension: 'csv'`** writes real CSV (UTF-8 BOM, CRLF, formula-injection guard). With several sheets, it writes the first one and warns.
+- **`fileExtension: 'csv'`** writes real CSV (UTF-8 BOM, CRLF, formula-injection guard, [what it covers](api.md#43-csv-formula-guard)). With several sheets, it writes the first one and warns.
 - **`'xls'`, `'txt'` and `'html'`** write an xlsx file with an `.xlsx` name and a development warning. 0.x wrote xlsx bytes under the other extension.
 - **String `dataSet` columns** (`columns: ['Name', 'Dept']`) keep their header text. 0.6.0 left those headers empty, a regression in its last release.
 - **Conditional children:** falsy `<ExcelSheet>` and `<ExcelColumn>` children are skipped, an invalid sheet name is sanitized with a warning, and a duplicate sheet name (compared case-insensitively) is written as `name (2)`, `name (3)`... with a warning, instead of producing a broken file.
@@ -510,7 +510,7 @@ export async function asTabSeparatedTxt(): Promise<void> {
 - **CSV defaults:**
   - UTF-8 with a byte-order mark, so Excel detects the encoding.
   - CRLF line endings.
-  - A formula-injection guard: a text field starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`.
+  - A formula-injection guard: a text field starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`. Other text is written as it is; see [what the guard covers](api.md#43-csv-formula-guard).
 
   All of these can be changed in `csv` (`bom`, `newline`, `delimiter`, `quote`, `escapeFormulas`, `dates`). Only turn the guard off for data you trust.
 
@@ -636,7 +636,7 @@ Intentional changes, found by comparing the 0.6.0 source with 1.0. Where you mig
 | **Empty values (`<ExcelColumn>`)** | `undefined`, `''` and `NaN` → an empty text cell; `null` → no cell | `null`/`undefined` → no cell; `NaN`/`Infinity` → no cell plus a `NON_FINITE_NUMBER` warning | — |
 | **Invalid styles** | passed to tempa-xlsx | `INVALID_STYLE` for invalid values; unknown keys ignored ([3.7](#37-cell-styles)) | convert with `convertLegacyStyle` |
 | **Sheet names** | passed through | validated: an invalid name throws `INVALID_SHEET_NAME` | `sanitizeSheetName(name)` |
-| **CSV** | not available (see above) | UTF-8 BOM, CRLF, formula-injection guard on | `csv: { bom: false, escapeFormulas: false }` |
+| **CSV** | not available (see above) | UTF-8 BOM, CRLF, formula-injection guard on ([what it covers](api.md#43-csv-formula-guard)) | `csv: { bom: false, escapeFormulas: false }` |
 | **`dataSet` and `data` on one sheet** | `dataSet` won when it wasn't empty | one shape per sheet | — |
 
 Together, for a sheet that should look like a 0.6 export:

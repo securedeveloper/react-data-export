@@ -6,6 +6,7 @@ import { download } from 'javascript-excel/dom';
 import { read } from 'javascript-excel/read';
 import { runInNewContext } from 'node:vm';
 import { exportDataset, exportWorkbook, resolveFilename } from '../src/export';
+import { FORMULA_LIKE, csvRows } from './csv-guard';
 
 vi.mock('javascript-excel/dom', () => ({ download: vi.fn() }));
 const downloadMock = vi.mocked(download);
@@ -370,6 +371,37 @@ describe('filename check: String objects', () => {
     expect(onProgress).not.toHaveBeenCalled();
     expect(value).not.toHaveBeenCalled();
     expect(downloadMock).not.toHaveBeenCalled();
+  });
+});
+
+// The guard is javascript-excel's default; these fail if an export path ever turns it off by default.
+describe('CSV formula guard', () => {
+  const guarded = { columns: [{ title: 'Text', key: 't' }, { title: 'N', key: 'n', type: 'number' as const }], data: FORMULA_LIKE.map((t) => ({ t, n: -5 })) };
+
+  async function fields(blob: unknown): Promise<string[][]> {
+    return csvRows(await (blob as Blob).text()).slice(1);
+  }
+
+  it('CSV exports guard formula-like text by default (exportDataset)', async () => {
+    const on = await exportDataset(guarded, { format: 'csv', download: false });
+    expect(await fields(on.blob)).toEqual(FORMULA_LIKE.map((t) => [`'${t}`, '-5']));
+    const off = await exportDataset(guarded, { format: 'csv', download: false, csv: { escapeFormulas: false } });
+    expect(await fields(off.blob)).toEqual(FORMULA_LIKE.map((t) => [t, '-5']));
+  });
+
+  it('CSV exports guard formula-like text by default (exportWorkbook)', async () => {
+    const on = await exportWorkbook({ sheets: [guarded] }, { format: 'csv', download: false });
+    expect(await fields(on.blob)).toEqual(FORMULA_LIKE.map((t) => [`'${t}`, '-5']));
+    const off = await exportWorkbook({ sheets: [guarded] }, { format: 'csv', download: false, csv: { escapeFormulas: false } });
+    expect(await fields(off.blob)).toEqual(FORMULA_LIKE.map((t) => [t, '-5']));
+  });
+
+  it('xlsx writes formula-like text as string cells, never as formulas', async () => {
+    const { blob } = await exportDataset(guarded, { download: false });
+    const { workbook } = await read(blob as Blob);
+    const cells = workbook.sheets[0]!.rows!.slice(1).map((r) => r![0]!);
+    expect(cells.map((c) => c.value)).toEqual(FORMULA_LIKE);
+    for (const c of cells) expect(c.formula).toBeUndefined();
   });
 });
 

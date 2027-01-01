@@ -171,6 +171,12 @@ Details:
 - **Validation** happens in javascript-excel. A bad column definition throws `INVALID_COLUMN` from `fromDataset`, and invalid workbook input throws `ValidationError` from the writer. The promise rejects with that error, unchanged.
 - **Without a DOM** (SSR, tests without jsdom, workers), `download: true` rejects with javascript-excel's `ENVIRONMENT_UNSUPPORTED`, and `download: false` works. For server-side file generation, use javascript-excel directly (`fromDataset` + `toUint8Array`); react-data-export is for the browser.
 
+### 4.3 CSV formula guard
+
+CSV output has javascript-excel's formula-injection guard on by default: a string field that starts with `=`, `+`, `-`, `@`, TAB (`\t`) or CR (`\r`) is written with a leading `'`, so a spreadsheet app opening the CSV treats it as text. Numbers, booleans and dates are not strings and are never prefixed, so `-5` stays `-5`. Other text is written as it is. This applies to every CSV export: `exportDataset`, `exportWorkbook`, `exportTable` and `react-data-export/legacy`. `csv: { escapeFormulas: false }` turns the guard off.
+
+The guard is a safety net, not a sanitiser. If the file will be opened in a spreadsheet app and the text comes from people you do not trust, check it before export, or export `.xlsx`, whose cells have explicit types and are never read as formulas.
+
 ## 5. `useExcelExport`
 
 ```ts
@@ -308,7 +314,7 @@ The 1.0 feature list, and where each one comes from:
 | Several files from one click, done callback (#89 #178, PR #167) | promise API (§4.2), `onExported` (§6) |
 | Totals row / formulas, hyperlinks (#103 #99 #175) | `total` on columns; cells with `formula` / `hyperlink` |
 | RTL sheets (#109 #162 #157) | `rightToLeft` (`DatasetOptions`) |
-| CSV options: delimiter, BOM, injection guard (#138) | `format: 'csv'` + `csv` (`CsvWriteOptions`); the injection guard is on by default |
+| CSV options: delimiter, BOM, injection guard (#138) | `format: 'csv'` + `csv` (`CsvWriteOptions`); the injection guard is on by default ([§4.3](#43-csv-formula-guard) says what it covers) |
 | Big data: progress, `AbortSignal` (#154 #170 #153) | `onProgress`, `signal`, hook `abort()`; the writer yields to the browser on the main thread; worker in 1.x (§7) |
 | SSR-safe, no `window` at import (#168 family) | §8 |
 | Export an HTML table (#172) | `exportTable`, `useTableExport`, `<ExportTableButton>` over `fromTable` (§13) |
