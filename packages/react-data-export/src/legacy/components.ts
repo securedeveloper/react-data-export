@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { sanitizeSheetName, type ExcelWarning, type Sheet } from 'javascript-excel';
-import { startExport, writeAndSave, type ExportFormat, type ExportOptions, type ExportResult } from '../export';
+import { isDev, startExport, writeAndSave, type ExportFormat, type ExportOptions, type ExportResult } from '../export';
 import { runForTrigger } from '../excel-export';
 import { useExportRunner } from '../use-excel-export';
 import { sheetFromColumns, sheetFromDataSet, type ExcelSheetData, type LegacyColumnSpec } from './build';
@@ -58,10 +58,6 @@ export function ExcelColumn(_props: ExcelColumnProps): null {
 
 const EXTENSIONS = ['xlsx', 'xls', 'csv', 'txt', 'html'];
 const MIGRATION = 'https://github.com/securedeveloper/react-data-export/blob/main/docs/migration.md';
-
-function isDev(): boolean {
-  return typeof process !== 'undefined' && process.env?.['NODE_ENV'] !== 'production';
-}
 
 const warned = new Set<string>();
 function warnOnce(key: string, message: string): void {

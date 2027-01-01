@@ -42,7 +42,7 @@ npm install react-data-export@^1      # 1.0 is on the `latest` tag
 
 ### 1.1 Quick path: `react-data-export/legacy`
 
-To get 0.x code running on 1.0 before you rewrite it, change the import to `react-data-export/legacy`. That's a separate, **deprecated** entry with `<ExcelFile>`, `<ExcelSheet>`, `<ExcelColumn>`, the 0.x default export and the `dataSet` shape with xlsx-style styles, built on 1.0's export code and javascript-excel. It is supported for all of 1.x and removed in 2.0. In development it logs one warning that points here.
+To get 0.x code running on 1.0 before you rewrite it, change the import to `react-data-export/legacy`. That's a separate, **deprecated** entry with `<ExcelFile>`, `<ExcelSheet>`, `<ExcelColumn>`, the 0.x default export and the `dataSet` shape with xlsx-style styles, built on 1.0's export code and javascript-excel. It is supported for all of 1.x and removed in 2.0. In development it logs one warning that points here. Development means a build whose bundler sets `process.env.NODE_ENV` to anything but `'production'` (Vite, webpack, Next.js, Parcel and Rspack do), or Node without `NODE_ENV=production`. Without a bundler no warnings are shown.
 
 <!-- example: examples/migration/legacy-quick-path.tsx -->
 ```tsx

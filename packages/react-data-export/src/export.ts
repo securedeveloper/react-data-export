@@ -82,6 +82,26 @@ export function formatOf(options: ExportOptions): ExportFormat {
   return format;
 }
 
+// Declared here, not through @types/node: consumers' types must not depend on Node's.
+declare const process: { env: Record<string, string | undefined> };
+
+/**
+ * Internal: whether development diagnostics are shown. Written as the plain
+ * `process.env.NODE_ENV` so that bundlers (Vite, webpack, Rspack, Parcel,
+ * esbuild with `define`, Next.js) replace it with the build's mode; a guard
+ * on whether `process` exists would stay false in browsers, where bundlers
+ * leave `process` itself undefined. Without a bundler and without `process` (a
+ * plain module script) the read throws and there are no diagnostics. In
+ * Node they show unless NODE_ENV is 'production'.
+ */
+export function isDev(): boolean {
+  try {
+    return process.env.NODE_ENV !== 'production';
+  } catch {
+    return false;
+  }
+}
+
 /** `filename` plus the format's extension, unless it already ends with it. */
 export function resolveFilename(filename: string | undefined, format: ExportFormat): string {
   const ext = `.${format}`;

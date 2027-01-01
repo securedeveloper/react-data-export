@@ -2,7 +2,7 @@
 // project and checks the tarball contents, ESM import, CJS require and the types
 // (under both `node16` resolution modes and `bundler`).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -44,6 +44,25 @@ try {
     if (first !== '"use client";' && first !== "'use client';") throw new Error(`${f} starts with ${JSON.stringify(first)}, not "use client"`);
   }
   console.log('directive ok');
+
+  step('development check is left for bundlers to replace');
+  {
+    // Bundlers replace `process.env.NODE_ENV` but never `typeof process`, and browsers have no
+    // `process`: a `typeof process` guard would keep development warnings off in every browser build.
+    const distDir = join(app, 'node_modules/react-data-export/dist');
+    const built = readdirSync(distDir).filter((f) => /\.(c?js)$/.test(f));
+    let checks = 0;
+    for (const f of built) {
+      const code = readFileSync(join(distDir, f), 'utf8');
+      if (code.includes('typeof process')) throw new Error(`dist/${f} contains "typeof process"`);
+      if (code.includes('NODE_ENV')) {
+        if (!/try\s*\{\s*return\s+process\.env\.NODE_ENV\s*!==\s*["']production["']/.test(code)) throw new Error(`dist/${f} reads NODE_ENV outside the dotted development check`);
+        checks++;
+      }
+    }
+    if (checks === 0) throw new Error('no built file has the development check');
+    console.log(`${built.length} files, ${checks} with the development check`);
+  }
 
   step('ESM import');
   console.log(run('node', ['--input-type=module', '-e', `
