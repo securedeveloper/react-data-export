@@ -198,6 +198,83 @@ describe('exportWorkbook: sheets without a name', () => {
     expect(await names([unnamed, { blocks: [people] }])).toEqual(['Sheet1', 'Sheet2']);
   });
 
+  describe('sheet specs that are not plain objects (read as 1.0.0 reads them)', () => {
+    const cols = [{ title: 'N', key: 'n' }];
+    const rows = [{ n: 'Ada' }];
+    class WithGetters {
+      get columns() {
+        return cols;
+      }
+      get data() {
+        return rows;
+      }
+    }
+    class BlocksGetter {
+      get blocks() {
+        return [{ columns: cols, data: rows }];
+      }
+    }
+    const kinds: Array<[string, () => object]> = [
+      ['a class instance with getters', () => new WithGetters()],
+      ['an object with columns and data on its prototype', () => Object.create({ columns: cols, data: rows })],
+      ['an object with non-enumerable own columns and data', () => Object.defineProperties({}, { columns: { value: cols }, data: { value: rows } })],
+      ['a class instance with a blocks getter', () => new BlocksGetter()],
+      ['an object with non-enumerable own blocks', () => Object.defineProperties({}, { blocks: { value: [{ columns: cols, data: rows }] } })],
+    ];
+    const spec = (make: () => object) => make() as Parameters<typeof exportWorkbook>[0]['sheets'][number];
+
+    it.each(kinds)('%s, as the single sheet, is Sheet1 with its data', async (_label, make) => {
+      const { blob } = await exportWorkbook({ sheets: [spec(make)] }, { download: false });
+      const { workbook } = await read(blob as Blob);
+      expect(workbook.sheets.map((s) => s.name)).toEqual(['Sheet1']);
+      expect(await values(blob)).toEqual([['N'], ['Ada']]);
+    });
+
+    it.each(kinds)('%s, among named sheets, takes the lowest free name', async (_label, make) => {
+      expect(await names([{ ...people, name: 'Sales' }, spec(make), { ...people, name: 'sheet1' }])).toEqual(['Sales', 'Sheet2', 'sheet1']);
+    });
+
+    it.each(kinds)('%s, among several unnamed sheets, is numbered in order', async (_label, make) => {
+      expect(await names([spec(make), unnamed, spec(make)])).toEqual(['Sheet1', 'Sheet2', 'Sheet3']);
+    });
+
+    it('the caller\'s sheet specs are not changed', async () => {
+      const plain = { ...people };
+      const instance = new WithGetters();
+      const named = { ...people, name: 'Sales' };
+      await exportWorkbook({ sheets: [plain, instance, named] }, { download: false });
+      expect(Object.keys(plain)).toEqual(['columns', 'data']);
+      expect(Object.getOwnPropertyNames(instance)).toEqual([]);
+      expect(named.name).toBe('Sales');
+    });
+
+    it('a name getter on the prototype is not read (as 1.0.0), even one that throws', async () => {
+      const nameThrows = Object.create(
+        {
+          get name(): string {
+            throw new Error('name getter');
+          },
+        },
+        { columns: { value: cols, enumerable: true }, data: { value: rows, enumerable: true } },
+      );
+      const nameNumber = Object.create({ get name() { return 5; } }, { columns: { value: cols, enumerable: true }, data: { value: rows, enumerable: true } });
+      expect(await names([nameThrows])).toEqual(['Sheet1']);
+      expect(await names([nameNumber, unnamed])).toEqual(['Sheet1', 'Sheet2']);
+    });
+
+    it('an own name getter that throws rejects with its error; a non-string own name is INVALID_SHEET_NAME (as 1.0.0)', async () => {
+      const throwing = {
+        ...people,
+        get name(): string {
+          throw new Error('name getter');
+        },
+      };
+      await expect(exportWorkbook({ sheets: [throwing] }, { download: false })).rejects.toThrow('name getter');
+      const err = await exportWorkbook({ sheets: [{ ...people, name: 5 as never }, unnamed] }, { download: false }).catch((e: unknown) => e);
+      expect((err as { code?: string }).code).toBe('INVALID_SHEET_NAME');
+    });
+  });
+
   it('two equal explicit names still reject with DUPLICATE_SHEET_NAME', async () => {
     const err = await exportWorkbook({ sheets: [{ ...people, name: 'A' }, { ...people, name: 'A' }] }, { download: false }).catch((e: unknown) => e);
     expect(isExcelError(err)).toBe(true);

@@ -194,20 +194,21 @@ export async function exportDataset<T>(
 }
 
 /**
- * Internal: the specs, with every sheet that has no `name` given the lowest
- * `Sheet<n>` not taken by an explicit name or an earlier unnamed sheet
- * (compared case-insensitively, as Excel does). Explicit names are kept as
- * given. Without this every unnamed sheet would default to `Sheet1`.
+ * Internal: the name for each sheet, from the sheet options as the builders get
+ * them. A sheet without `name` gets the lowest `Sheet<n>` not taken by an
+ * explicit name or an earlier unnamed sheet (compared case-insensitively, as
+ * Excel does); otherwise every unnamed sheet would default to `Sheet1`.
+ * Explicit names are kept as given (undefined here means "keep the option").
  */
-function nameUnnamedSheets(specs: Array<SheetSpec<any>>): Array<SheetSpec<any>> {
+function sheetNames(options: Array<{ name?: unknown }>): Array<string | undefined> {
   const taken = new Set<string>();
-  for (const s of specs) if (typeof s.name === 'string') taken.add(s.name.toLowerCase());
+  for (const o of options) if (typeof o.name === 'string') taken.add(o.name.toLowerCase());
   let n = 1;
-  return specs.map((s) => {
-    if (s.name !== undefined) return s;
+  return options.map((o) => {
+    if (o.name !== undefined) return undefined;
     while (taken.has(`sheet${n}`)) n++;
     taken.add(`sheet${n}`);
-    return { ...s, name: `Sheet${n}` };
+    return `Sheet${n}`;
   });
 }
 
@@ -215,19 +216,29 @@ function nameUnnamedSheets(specs: Array<SheetSpec<any>>): Array<SheetSpec<any>> 
 export async function exportWorkbook(spec: WorkbookSpec, options: ExportOptions = {}): Promise<ExportResult> {
   const format = formatOf(options);
   checkFilename(options);
-  const specs = nameUnnamedSheets(spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s)));
+  const specs = spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s));
   if (format === 'csv' && specs.length !== 1) {
     throw new TypeError(`react-data-export: a CSV file holds one sheet; this workbook has ${specs.length}`);
   }
   await startExport(options.signal);
   const warnings: ExcelWarning[] = [];
-  const sheets = specs.map((s) => {
+  // Each spec is read as before (getters and prototype properties included,
+  // the rest as own enumerable sheet options) and never changed; only the
+  // options passed to the builder get a default name.
+  const parts = specs.map((s) => {
     if ('blocks' in s) {
       const { blocks, ...sheetOptions } = s;
-      return fromDatasets(blocks, { ...sheetOptions, onWarning: collecting(warnings, sheetOptions.onWarning) });
+      return { blocks, sheetOptions };
     }
     const { columns, data, ...sheetOptions } = s;
-    return fromDataset({ columns, data }, { ...sheetOptions, onWarning: collecting(warnings, sheetOptions.onWarning) });
+    return { dataset: { columns, data }, sheetOptions };
+  });
+  const names = sheetNames(parts.map((p) => p.sheetOptions));
+  const sheets = parts.map((p, i) => {
+    const name = names[i];
+    const sheetOptions = name === undefined ? p.sheetOptions : { ...p.sheetOptions, name };
+    const onWarning = collecting(warnings, sheetOptions.onWarning);
+    return 'blocks' in p ? fromDatasets(p.blocks, { ...sheetOptions, onWarning }) : fromDataset(p.dataset, { ...sheetOptions, onWarning });
   });
   return writeAndSave(sheets, spec.activeSheet, warnings, options, format);
 }
