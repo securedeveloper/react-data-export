@@ -6,6 +6,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { download } from 'javascript-excel/dom';
 import { read } from 'javascript-excel/read';
 import { ExportTableButton, exportTable, useTableExport, type ExportResult, type UseTableExport } from '../src/index';
+import { FORMULA_LIKE, csvRows } from './csv-guard';
 
 vi.mock('javascript-excel/dom', async (importOriginal) => ({
   ...(await importOriginal<typeof import('javascript-excel/dom')>()),
@@ -89,6 +90,25 @@ describe('exportTable', () => {
     const result = await exportTable(makeTable(), { filename: make() as unknown as string });
     expect(result.filename).toBe(expected);
     expect(downloadMock).toHaveBeenCalledWith(result.blob, expected);
+  });
+
+  it('CSV exports guard formula-like text by default (exportTable)', async () => {
+    // fromTable trims cell text, so a leading tab or CR never reaches the CSV writer from a table.
+    const signs = FORMULA_LIKE.slice(0, 4);
+    const table = document.createElement('table');
+    for (const t of signs) {
+      const tr = table.insertRow();
+      tr.insertCell().textContent = t;
+      const n = tr.insertCell();
+      n.textContent = '-5';
+      n.setAttribute('data-type', 'number');
+    }
+    document.body.appendChild(table);
+    const rows = async (r: ExportResult) => csvRows(await (r.blob as Blob).text());
+    const on = await exportTable(table, { format: 'csv', download: false });
+    expect(await rows(on)).toEqual(signs.map((t) => [`'${t}`, '-5']));
+    const off = await exportTable(table, { format: 'csv', download: false, csv: { escapeFormulas: false } });
+    expect(await rows(off)).toEqual(signs.map((t) => [t, '-5']));
   });
 
   it('an empty ref rejects with a TypeError before building', async () => {

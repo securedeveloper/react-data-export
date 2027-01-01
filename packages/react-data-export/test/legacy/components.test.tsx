@@ -7,6 +7,7 @@ import ReactExport, { ExcelColumn, ExcelFile, ExcelSheet, convertLegacyStyle } f
 import * as main from '../../src/index';
 import { exportLegacy } from '../../src/legacy/components';
 import { isExcelError, ValidationError } from 'javascript-excel';
+import { FORMULA_LIKE, csvRows } from '../csv-guard';
 
 vi.mock('javascript-excel/dom', async (importOriginal) => ({
   ...(await importOriginal<typeof import('javascript-excel/dom')>()),
@@ -113,6 +114,18 @@ describe('<ExcelFile>', () => {
     const { blob, name } = await downloaded();
     expect(name).toBe('people.csv');
     expect(await rawText(blob)).toBe('\uFEFFName,N\r\nAda,1\r\n');
+  });
+
+  it('CSV exports guard formula-like text by default (exportLegacy)', async () => {
+    const sheet = (
+      <ExcelSheet data={FORMULA_LIKE.map((t) => ({ t, n: -5 }))} name="Guard">
+        <ExcelColumn label="Text" value="t" />
+        <ExcelColumn label="N" value="n" />
+      </ExcelSheet>
+    );
+    const result = await exportLegacy({ fileExtension: 'csv', children: sheet }, { download: false });
+    const text = new TextDecoder().decode(await (result.blob as Blob).arrayBuffer());
+    expect(csvRows(text).slice(1)).toEqual(FORMULA_LIKE.map((t) => [`'${t}`, '-5']));
   });
 
   it("CSV with several sheets writes the first one, with a dev warning", async () => {
