@@ -1,7 +1,7 @@
 {
   "name": "react-data-export",
   "version": "1.0.0",
-  "description": "Export data from React to .xlsx and .csv. 1.0 is a from-scratch rewrite in progress.",
+  "description": "Export data from React to .xlsx and .csv: datasets, workbooks and HTML tables, built on javascript-excel.",
   "license": "MIT",
   "author": "Afzal Ahmad",
   "repository": {
