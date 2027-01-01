@@ -32,3 +32,5 @@ Moving from 0.x in steps? `react-data-export/legacy` keeps `<ExcelFile>`, `<Exce
 Try it in the [playground](https://react-data-export-playground.vercel.app/).
 
 React 17, 18 and 19; TypeScript 5.0+. MIT licensed.
+
+Part of a family with [javascript-excel](https://github.com/securedeveloper/javascript-excel), [react-data-import](https://github.com/securedeveloper/react-data-import) and [react-xlsx-viewer](https://github.com/securedeveloper/react-xlsx-viewer).
