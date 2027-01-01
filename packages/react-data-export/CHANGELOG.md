@@ -1,5 +1,17 @@
 # react-data-export
 
+## 1.0.1
+
+### Patch Changes
+
+- 7119756: Docs: the API reference now says exactly what the CSV formula guard covers. A text field whose first character is `=`, `+`, `-`, `@`, tab or carriage return is written with a leading `'`; other text is written as it is. For untrusted text that will be opened in a spreadsheet app, check it before export or export `.xlsx`. No code changes; new tests check that every CSV export path keeps the guard on by default.
+- a35c8c2: Development warnings now show in browser development builds made by Vite, webpack 5, Rspack, Parcel and esbuild. Before, the check needed a `process` global, so only Next.js and Node saw them. You may now see, in development, the `react-data-export/legacy` deprecation notice and its sheet-name, CSV and `fileExtension` warnings, and `<ExcelExport>`'s misuse error. Production builds are unchanged, and no exported file changes. Without a bundler (a plain module script) no warnings are shown.
+- f78e636: - Hooks no longer leave an abort listener on a long-lived `signal` for every export.
+  - `exportWorkbook` gives each sheet without a `name` the lowest free `Sheet1`, `Sheet2`, …, compared without regard to letter case with the names you gave. A workbook with two or more unnamed sheets, or with an unnamed sheet next to one you named `Sheet1` in any letter case, was rejected with `DUPLICATE_SHEET_NAME` and now exports; if it has another fault, it is now rejected for that fault.
+  - `react-data-export/legacy`: a CSV `<ExcelFile>` with no sheets rejects with `NO_SHEETS`, like xlsx, instead of a `TypeError` from the CSV writer.
+  - `exportDataset`, `exportWorkbook` and `exportTable` reject a `filename` that is neither a string (or a `String` object, used as its text) nor `undefined` or `null` (both keep the default name) with a `TypeError` before the file is built, with a clear message.
+- 46bb433: The npm description no longer says the rewrite is in progress, and the README links the other libraries of the family (javascript-excel, react-data-import, react-xlsx-viewer). No code changes.
+
 ## 1.0.0
 
 1.0 is a from-scratch rewrite on [javascript-excel](https://github.com/securedeveloper/javascript-excel) 2.0, with no runtime dependency other than javascript-excel. It exports datasets (`exportDataset`, `exportWorkbook`, `useExcelExport`, `<ExcelExport>`) and HTML tables (`exportTable`, `useTableExport`, `<ExportTableButton>`) to real `.xlsx` and `.csv`, in React 17, 18 and 19.
