@@ -80,6 +80,6 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "javascript-excel": "^2.0.0"
+    "javascript-excel": "^2.7.4"
   }
 }
