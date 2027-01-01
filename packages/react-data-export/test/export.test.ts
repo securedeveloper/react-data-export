@@ -213,6 +213,33 @@ describe('exportWorkbook: sheets without a name', () => {
   });
 });
 
+// RDE-9 item 4: a filename that is not a string is refused before anything is built.
+describe('filename check', () => {
+  it.each(['exportDataset', 'exportWorkbook'] as const)('%s: a number rejects with a TypeError naming filename, before building', async (fn) => {
+    const onProgress = vi.fn();
+    const value = vi.fn((r: { name: string }) => r.name);
+    const ds = { columns: [{ title: 'Name', value }], data: [{ name: 'Ada' }] };
+    const options = { filename: 42 as never, download: false, onProgress };
+    const err = await (fn === 'exportDataset' ? exportDataset(ds, options) : exportWorkbook({ sheets: [ds] }, options)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as Error).message).toMatch(/filename must be a string/);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(value).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 'export.xlsx'],
+    [null, 'export.xlsx'],
+    ['', 'export.xlsx'],
+    ['  ', 'export.xlsx'],
+    ['report.XLSX', 'report.XLSX'],
+  ] as const)('%j still gives %s', async (filename, expected) => {
+    const result = await exportDataset(people, { filename: filename as string | undefined, download: false });
+    expect(result.filename).toBe(expected);
+  });
+});
+
 describe('resolveFilename', () => {
   it.each([
     [undefined, 'xlsx', 'export.xlsx'],

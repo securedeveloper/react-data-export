@@ -22,7 +22,7 @@ import { download as saveFile } from 'javascript-excel/dom';
 export type ExportFormat = 'xlsx' | 'csv';
 
 export interface ExportOptions {
-  /** File name. The extension for `format` is appended unless the name already ends with it. Default 'export'. */
+  /** File name, a string. The extension for `format` is appended unless the name already ends with it. Default 'export'. */
   filename?: string | undefined;
   /** Default 'xlsx'. */
   format?: ExportFormat | undefined;
@@ -80,6 +80,17 @@ export function formatOf(options: ExportOptions): ExportFormat {
     throw new TypeError(`react-data-export: unknown format ${JSON.stringify(format)}; expected 'xlsx' or 'csv'`);
   }
   return format;
+}
+
+/**
+ * Internal: refuses a `filename` that is not a string (untyped callers) before
+ * anything is built. `undefined` and `null` mean the default name.
+ */
+export function checkFilename(options: ExportOptions): void {
+  const { filename } = options as { filename?: unknown };
+  if (filename !== undefined && filename !== null && typeof filename !== 'string') {
+    throw new TypeError(`react-data-export: filename must be a string, got ${typeof filename}`);
+  }
 }
 
 // Declared here, not through @types/node: consumers' types must not depend on Node's.
@@ -175,6 +186,7 @@ export async function exportDataset<T>(
 ): Promise<ExportResult> {
   const { exportOptions, rest } = splitOptions(options);
   const format = formatOf(exportOptions);
+  checkFilename(exportOptions);
   await startExport(exportOptions.signal);
   const warnings: ExcelWarning[] = [];
   const sheet = fromDataset(dataset, { ...rest, onWarning: collecting(warnings, rest.onWarning) });
@@ -202,6 +214,7 @@ function nameUnnamedSheets(specs: Array<SheetSpec<any>>): Array<SheetSpec<any>> 
 /** Builds every sheet of `spec` (falsy entries skipped) and exports the workbook. */
 export async function exportWorkbook(spec: WorkbookSpec, options: ExportOptions = {}): Promise<ExportResult> {
   const format = formatOf(options);
+  checkFilename(options);
   const specs = nameUnnamedSheets(spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s)));
   if (format === 'csv' && specs.length !== 1) {
     throw new TypeError(`react-data-export: a CSV file holds one sheet; this workbook has ${specs.length}`);

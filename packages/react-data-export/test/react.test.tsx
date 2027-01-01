@@ -181,6 +181,21 @@ describe('useExcelExport', () => {
     expect(stateText()).toBe('done|run2.xlsx|-');
   });
 
+  // RDE-9 item 4.
+  it('a filename that is not a string rejects before building, as an error state', async () => {
+    const api: { current: UseExcelExport | null } = { current: null };
+    render(<HookProbe api={api} />);
+    const onProgress = vi.fn();
+    let err: unknown;
+    await act(async () => {
+      err = await api.current!.exportDataset(people, { filename: 42 as never, download: false, onProgress }).catch((e: unknown) => e);
+    });
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as Error).message).toMatch(/filename must be a string/);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(stateText()).toMatch(/^error\|-\|react-data-export: filename must be a string/);
+  });
+
   it('unmounting aborts running exports and updates no state', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const api: { current: UseExcelExport | null } = { current: null };
