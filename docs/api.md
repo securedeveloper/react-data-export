@@ -252,7 +252,7 @@ export function ExcelExport(props: ExcelExportProps): ReactElement;
   - Errors go to `onError`. With no `onError`, they go to `console.error`, so they're never lost.
 - It renders no wrapper element, only the default button or what the render prop returns.
 - The data props are read when the export starts. Changing them while an export runs doesn't affect that export.
-- Passing both `dataset` and `workbook`, or neither, is a `TypeError` when `run()` is called, and in development a `console.error` at render.
+- Passing both `dataset` and `workbook`, or neither, is a `TypeError` when `run()` is called, and in development a `console.error` at render. Development means a build whose bundler sets `process.env.NODE_ENV` to anything but `'production'` (Vite, webpack, Next.js, Parcel and Rspack do), or Node without `NODE_ENV=production`. Without a bundler no warnings are shown.
 - No `element` cloning (0.x's `element` prop). The render prop covers custom triggers without injecting `onClick` into arbitrary elements ([Q5](#12-design-decisions)).
 
 ## 7. Errors, abort and progress

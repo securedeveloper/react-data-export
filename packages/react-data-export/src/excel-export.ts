@@ -3,7 +3,7 @@
 // can't resolve with React 17 (it has no exports map).
 import { createElement, Fragment, useCallback, useRef, type ReactElement, type ReactNode } from 'react';
 import type { Dataset, DatasetOptions, Progress } from 'javascript-excel';
-import type { ExportOptions, ExportResult, WorkbookSpec } from './export';
+import { isDev, type ExportOptions, type ExportResult, type WorkbookSpec } from './export';
 import { useExcelExport, type ExportStatus } from './use-excel-export';
 
 export interface ExcelExportRenderApi {
@@ -69,10 +69,6 @@ export function renderTrigger(
           children ?? 'Export',
         );
   return createElement(Fragment, null, content);
-}
-
-function isDev(): boolean {
-  return typeof process !== 'undefined' && process.env?.['NODE_ENV'] !== 'production';
 }
 
 export function ExcelExport(props: ExcelExportProps): ReactElement {
