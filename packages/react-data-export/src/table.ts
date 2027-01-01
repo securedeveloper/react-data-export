@@ -3,6 +3,7 @@
 import type { ExcelWarning } from 'javascript-excel';
 import { fromTable, type FromTableOptions, type TableElement } from 'javascript-excel/dom';
 import {
+  checkFilename,
   collecting,
   formatOf,
   splitOptions,
@@ -37,8 +38,10 @@ export async function exportTable(
   table: TableTarget,
   options: ExportOptions & FromTableOptions = {},
 ): Promise<ExportResult> {
-  const { exportOptions, rest } = splitOptions(options);
-  const format = formatOf(exportOptions);
+  const split = splitOptions(options);
+  const { rest } = split;
+  const format = formatOf(split.exportOptions);
+  const exportOptions = checkFilename(split.exportOptions);
   await startExport(exportOptions.signal);
   const el = resolveTable(table);
   const warnings: ExcelWarning[] = [];

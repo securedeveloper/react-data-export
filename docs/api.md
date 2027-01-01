@@ -95,7 +95,7 @@ Plain async functions. They don't depend on React and can be called from any eve
 export type ExportFormat = 'xlsx' | 'csv';
 
 export interface ExportOptions {
-  /** File name. The extension for `format` is appended unless the name already ends with it. Default 'export'. */
+  /** File name, a string. The extension for `format` is appended unless the name already ends with it. Default 'export'. */
   filename?: string;
   /** Default 'xlsx'. */
   format?: ExportFormat;
@@ -166,7 +166,8 @@ Details:
   - `'report'` with xlsx gives `report.xlsx`; `'report.xlsx'` stays as it is; `'report.csv'` with xlsx gives `report.csv.xlsx`. The format decides the extension, never the name.
   - No other changes are made, and browsers sanitise `download` names themselves.
   - An empty name, after trimming, falls back to `'export'`.
-- **Sheet names.** An invalid name throws `INVALID_SHEET_NAME`, as in javascript-excel (its §12 Q19). Callers with user-supplied names use the re-exported `sanitizeSheetName`.
+  - A `filename` that is neither a string (or a `String` object, used as its text) nor `undefined` or `null` (both keep the default name), for example a number from untyped JavaScript, rejects with a `TypeError` before anything is built. This applies to `exportDataset`, `exportWorkbook` and `exportTable`.
+- **Sheet names.** An invalid name throws `INVALID_SHEET_NAME`, as in javascript-excel (its §12 Q19). Callers with user-supplied names use the re-exported `sanitizeSheetName`. In `exportWorkbook`, sheets without `name` are called `Sheet1`, `Sheet2`, … in order, skipping any name you gave another sheet (compared without regard to letter case).
 - **Validation** happens in javascript-excel. A bad column definition throws `INVALID_COLUMN` from `fromDataset`, and invalid workbook input throws `ValidationError` from the writer. The promise rejects with that error, unchanged.
 - **Without a DOM** (SSR, tests without jsdom, workers), `download: true` rejects with javascript-excel's `ENVIRONMENT_UNSUPPORTED`, and `download: false` works. For server-side file generation, use javascript-excel directly (`fromDataset` + `toUint8Array`); react-data-export is for the browser.
 

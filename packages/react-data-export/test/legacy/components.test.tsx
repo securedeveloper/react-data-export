@@ -5,6 +5,8 @@ import { download } from 'javascript-excel/dom';
 import { read } from 'javascript-excel/read';
 import ReactExport, { ExcelColumn, ExcelFile, ExcelSheet, convertLegacyStyle } from '../../src/legacy';
 import * as main from '../../src/index';
+import { exportLegacy } from '../../src/legacy/components';
+import { isExcelError, ValidationError } from 'javascript-excel';
 
 vi.mock('javascript-excel/dom', async (importOriginal) => ({
   ...(await importOriginal<typeof import('javascript-excel/dom')>()),
@@ -242,6 +244,36 @@ describe('<ExcelFile>', () => {
     fireEvent.click(screen.getByRole('button'));
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(String(error.mock.calls[0]![0])).toMatch(/Invalid file name provided/);
+    expect(downloadMock).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  // RDE-9 item 3: no sheets is NO_SHEETS for CSV as for xlsx, not a TypeError from the CSV writer.
+  it('no sheets: CSV rejects with NO_SHEETS, the same error as xlsx', async () => {
+    const none = [false, null];
+    const xlsx = await exportLegacy({ children: none }, { download: false }).catch((e: unknown) => e);
+    const csv = await exportLegacy({ fileExtension: 'csv', children: none }, { download: false }).catch((e: unknown) => e);
+    expect(isExcelError(xlsx)).toBe(true);
+    expect((xlsx as { code?: string }).code).toBe('NO_SHEETS');
+    expect(isExcelError(csv)).toBe(true);
+    expect(csv).toBeInstanceOf(ValidationError);
+    expect((csv as { code?: string }).code).toBe('NO_SHEETS');
+    expect((csv as Error).message).toBe((xlsx as Error).message);
+    expect(downloadMock).not.toHaveBeenCalled();
+  });
+
+  it('no sheets through a click: console.error receives the NO_SHEETS error', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const showA = false;
+    render(
+      <ExcelFile fileExtension="csv">
+        {showA && people}
+      </ExcelFile>,
+    );
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    const reported = error.mock.calls.flat().find((a) => isExcelError(a));
+    expect((reported as { code?: string } | undefined)?.code).toBe('NO_SHEETS');
     expect(downloadMock).not.toHaveBeenCalled();
     error.mockRestore();
   });

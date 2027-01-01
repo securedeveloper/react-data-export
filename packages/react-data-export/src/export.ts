@@ -22,7 +22,7 @@ import { download as saveFile } from 'javascript-excel/dom';
 export type ExportFormat = 'xlsx' | 'csv';
 
 export interface ExportOptions {
-  /** File name. The extension for `format` is appended unless the name already ends with it. Default 'export'. */
+  /** File name, a string. The extension for `format` is appended unless the name already ends with it. Default 'export'. */
   filename?: string | undefined;
   /** Default 'xlsx'. */
   format?: ExportFormat | undefined;
@@ -80,6 +80,29 @@ export function formatOf(options: ExportOptions): ExportFormat {
     throw new TypeError(`react-data-export: unknown format ${JSON.stringify(format)}; expected 'xlsx' or 'csv'`);
   }
   return format;
+}
+
+/**
+ * Internal: the options with `filename` checked before anything is built. A
+ * string, `undefined` or `null` (the default name) passes. A String object
+ * (`new String(...)`, a subclass, or one from another realm such as an iframe)
+ * passes as its string value, so nothing after this check sees the object.
+ * Anything else (untyped callers) is refused with a TypeError.
+ */
+export function checkFilename<O extends ExportOptions>(options: O): O {
+  const given: unknown = (options as { filename?: unknown }).filename;
+  if (given === undefined || given === null || typeof given === 'string') return options;
+  if (typeof given === 'object') {
+    let value: string | undefined;
+    try {
+      // Succeeds only for real String objects, whatever their realm.
+      value = String.prototype.valueOf.call(given);
+    } catch {
+      value = undefined;
+    }
+    if (value !== undefined) return { ...options, filename: value };
+  }
+  throw new TypeError(`react-data-export: filename must be a string, got ${typeof given}`);
 }
 
 // Declared here, not through @types/node: consumers' types must not depend on Node's.
@@ -173,30 +196,62 @@ export async function exportDataset<T>(
   dataset: Dataset<T>,
   options: ExportOptions & DatasetOptions<T> = {},
 ): Promise<ExportResult> {
-  const { exportOptions, rest } = splitOptions(options);
-  const format = formatOf(exportOptions);
+  const split = splitOptions(options);
+  const { rest } = split;
+  const format = formatOf(split.exportOptions);
+  const exportOptions = checkFilename(split.exportOptions);
   await startExport(exportOptions.signal);
   const warnings: ExcelWarning[] = [];
   const sheet = fromDataset(dataset, { ...rest, onWarning: collecting(warnings, rest.onWarning) });
   return writeAndSave([sheet], undefined, warnings, exportOptions, format);
 }
 
+/**
+ * Internal: the name for each sheet, from the sheet options as the builders get
+ * them. A sheet without `name` gets the lowest `Sheet<n>` not taken by an
+ * explicit name or an earlier unnamed sheet (compared case-insensitively, as
+ * Excel does); otherwise every unnamed sheet would default to `Sheet1`.
+ * Explicit names are kept as given (undefined here means "keep the option").
+ */
+function sheetNames(options: Array<{ name?: unknown }>): Array<string | undefined> {
+  const taken = new Set<string>();
+  for (const o of options) if (typeof o.name === 'string') taken.add(o.name.toLowerCase());
+  let n = 1;
+  return options.map((o) => {
+    if (o.name !== undefined) return undefined;
+    while (taken.has(`sheet${n}`)) n++;
+    taken.add(`sheet${n}`);
+    return `Sheet${n}`;
+  });
+}
+
 /** Builds every sheet of `spec` (falsy entries skipped) and exports the workbook. */
-export async function exportWorkbook(spec: WorkbookSpec, options: ExportOptions = {}): Promise<ExportResult> {
-  const format = formatOf(options);
+export async function exportWorkbook(spec: WorkbookSpec, given: ExportOptions = {}): Promise<ExportResult> {
+  const format = formatOf(given);
+  const options = checkFilename(given);
   const specs = spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s));
   if (format === 'csv' && specs.length !== 1) {
     throw new TypeError(`react-data-export: a CSV file holds one sheet; this workbook has ${specs.length}`);
   }
   await startExport(options.signal);
   const warnings: ExcelWarning[] = [];
-  const sheets = specs.map((s) => {
+  // Each spec is read as before (getters and prototype properties included,
+  // the rest as own enumerable sheet options) and never changed; only the
+  // options passed to the builder get a default name.
+  const parts = specs.map((s) => {
     if ('blocks' in s) {
       const { blocks, ...sheetOptions } = s;
-      return fromDatasets(blocks, { ...sheetOptions, onWarning: collecting(warnings, sheetOptions.onWarning) });
+      return { blocks, sheetOptions };
     }
     const { columns, data, ...sheetOptions } = s;
-    return fromDataset({ columns, data }, { ...sheetOptions, onWarning: collecting(warnings, sheetOptions.onWarning) });
+    return { dataset: { columns, data }, sheetOptions };
+  });
+  const names = sheetNames(parts.map((p) => p.sheetOptions));
+  const sheets = parts.map((p, i) => {
+    const name = names[i];
+    const sheetOptions = name === undefined ? p.sheetOptions : { ...p.sheetOptions, name };
+    const onWarning = collecting(warnings, sheetOptions.onWarning);
+    return 'blocks' in p ? fromDatasets(p.blocks, { ...sheetOptions, onWarning }) : fromDataset(p.dataset, { ...sheetOptions, onWarning });
   });
   return writeAndSave(sheets, spec.activeSheet, warnings, options, format);
 }

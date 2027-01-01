@@ -71,6 +71,26 @@ describe('exportTable', () => {
     expect((await sheetOf(result.blob)).merges).toHaveLength(2);
   });
 
+  // RDE-9 item 4.
+  it('a filename that is not a string rejects with a TypeError before building', async () => {
+    const onProgress = vi.fn();
+    const err = await exportTable(makeTable(), { filename: 42 as never, download: false, onProgress }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as Error).message).toMatch(/filename must be a string/);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["new String('x.xlsx')", () => new String('x.xlsx'), 'x.xlsx'],
+    ["new String('')", () => new String(''), 'export.xlsx'],
+    ["new String('  ')", () => new String('  '), 'export.xlsx'],
+  ])('a String object filename (%s) downloads under 1.0.0\'s name', async (_label, make, expected) => {
+    const result = await exportTable(makeTable(), { filename: make() as unknown as string });
+    expect(result.filename).toBe(expected);
+    expect(downloadMock).toHaveBeenCalledWith(result.blob, expected);
+  });
+
   it('an empty ref rejects with a TypeError before building', async () => {
     const err = await exportTable({ current: null }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TypeError);

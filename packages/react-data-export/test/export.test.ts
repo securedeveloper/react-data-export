@@ -4,6 +4,7 @@
 import { isExcelError, type ExcelWarning, type Progress } from 'javascript-excel';
 import { download } from 'javascript-excel/dom';
 import { read } from 'javascript-excel/read';
+import { runInNewContext } from 'node:vm';
 import { exportDataset, exportWorkbook, resolveFilename } from '../src/export';
 
 vi.mock('javascript-excel/dom', () => ({ download: vi.fn() }));
@@ -165,6 +166,210 @@ describe('exportWorkbook', () => {
   it('csv with exactly one remaining sheet works', async () => {
     const result = await exportWorkbook({ sheets: [null, people] }, { format: 'csv', download: false, csv: { bom: false } });
     expect(await (result.blob as Blob).text()).toBe('Name,Age\r\nAda,36\r\nAlan,41\r\n');
+  });
+});
+
+// RDE-9 item 2: sheets without a name get the lowest free Sheet<n>, in order.
+describe('exportWorkbook: sheets without a name', () => {
+  const unnamed = people;
+  async function names(sheets: Parameters<typeof exportWorkbook>[0]['sheets']): Promise<string[]> {
+    const { blob } = await exportWorkbook({ sheets }, { download: false });
+    const { workbook } = await read(blob as Blob);
+    return workbook.sheets.map((s) => s.name);
+  }
+
+  it('two unnamed sheets (one conditional sheet skipped) are Sheet1 and Sheet2', async () => {
+    expect(await names([unnamed, false, unnamed])).toEqual(['Sheet1', 'Sheet2']);
+  });
+
+  it('explicit names are kept and skipped when numbering', async () => {
+    expect(await names([{ ...people, name: 'Sales' }, unnamed])).toEqual(['Sales', 'Sheet1']);
+    expect(await names([{ ...people, name: 'Sheet2' }, unnamed, unnamed])).toEqual(['Sheet2', 'Sheet1', 'Sheet3']);
+  });
+
+  it('names are compared case-insensitively', async () => {
+    expect(await names([{ ...people, name: 'sheet1' }, unnamed])).toEqual(['sheet1', 'Sheet2']);
+  });
+
+  it('one unnamed sheet is still Sheet1', async () => {
+    expect(await names([unnamed])).toEqual(['Sheet1']);
+  });
+
+  it('a blocks sheet without a name is numbered the same way', async () => {
+    expect(await names([unnamed, { blocks: [people] }])).toEqual(['Sheet1', 'Sheet2']);
+  });
+
+  describe('sheet specs that are not plain objects (read as 1.0.0 reads them)', () => {
+    const cols = [{ title: 'N', key: 'n' }];
+    const rows = [{ n: 'Ada' }];
+    class WithGetters {
+      get columns() {
+        return cols;
+      }
+      get data() {
+        return rows;
+      }
+    }
+    class BlocksGetter {
+      get blocks() {
+        return [{ columns: cols, data: rows }];
+      }
+    }
+    const kinds: Array<[string, () => object]> = [
+      ['a class instance with getters', () => new WithGetters()],
+      ['an object with columns and data on its prototype', () => Object.create({ columns: cols, data: rows })],
+      ['an object with non-enumerable own columns and data', () => Object.defineProperties({}, { columns: { value: cols }, data: { value: rows } })],
+      ['a class instance with a blocks getter', () => new BlocksGetter()],
+      ['an object with non-enumerable own blocks', () => Object.defineProperties({}, { blocks: { value: [{ columns: cols, data: rows }] } })],
+    ];
+    const spec = (make: () => object) => make() as Parameters<typeof exportWorkbook>[0]['sheets'][number];
+
+    it.each(kinds)('%s, as the single sheet, is Sheet1 with its data', async (_label, make) => {
+      const { blob } = await exportWorkbook({ sheets: [spec(make)] }, { download: false });
+      const { workbook } = await read(blob as Blob);
+      expect(workbook.sheets.map((s) => s.name)).toEqual(['Sheet1']);
+      expect(await values(blob)).toEqual([['N'], ['Ada']]);
+    });
+
+    it.each(kinds)('%s, among named sheets, takes the lowest free name', async (_label, make) => {
+      expect(await names([{ ...people, name: 'Sales' }, spec(make), { ...people, name: 'sheet1' }])).toEqual(['Sales', 'Sheet2', 'sheet1']);
+    });
+
+    it.each(kinds)('%s, among several unnamed sheets, is numbered in order', async (_label, make) => {
+      expect(await names([spec(make), unnamed, spec(make)])).toEqual(['Sheet1', 'Sheet2', 'Sheet3']);
+    });
+
+    it('the caller\'s sheet specs are not changed', async () => {
+      const plain = { ...people };
+      const instance = new WithGetters();
+      const named = { ...people, name: 'Sales' };
+      await exportWorkbook({ sheets: [plain, instance, named] }, { download: false });
+      expect(Object.keys(plain)).toEqual(['columns', 'data']);
+      expect(Object.getOwnPropertyNames(instance)).toEqual([]);
+      expect(named.name).toBe('Sales');
+    });
+
+    it('a name getter on the prototype is not read (as 1.0.0), even one that throws', async () => {
+      const nameThrows = Object.create(
+        {
+          get name(): string {
+            throw new Error('name getter');
+          },
+        },
+        { columns: { value: cols, enumerable: true }, data: { value: rows, enumerable: true } },
+      );
+      const nameNumber = Object.create({ get name() { return 5; } }, { columns: { value: cols, enumerable: true }, data: { value: rows, enumerable: true } });
+      expect(await names([nameThrows])).toEqual(['Sheet1']);
+      expect(await names([nameNumber, unnamed])).toEqual(['Sheet1', 'Sheet2']);
+    });
+
+    it('an own name getter that throws rejects with its error; a non-string own name is INVALID_SHEET_NAME (as 1.0.0)', async () => {
+      const throwing = {
+        ...people,
+        get name(): string {
+          throw new Error('name getter');
+        },
+      };
+      await expect(exportWorkbook({ sheets: [throwing] }, { download: false })).rejects.toThrow('name getter');
+      const err = await exportWorkbook({ sheets: [{ ...people, name: 5 as never }, unnamed] }, { download: false }).catch((e: unknown) => e);
+      expect((err as { code?: string }).code).toBe('INVALID_SHEET_NAME');
+    });
+  });
+
+  it('two equal explicit names still reject with DUPLICATE_SHEET_NAME', async () => {
+    const err = await exportWorkbook({ sheets: [{ ...people, name: 'A' }, { ...people, name: 'A' }] }, { download: false }).catch((e: unknown) => e);
+    expect(isExcelError(err)).toBe(true);
+    expect((err as { code?: string }).code).toBe('DUPLICATE_SHEET_NAME');
+  });
+
+  it('activeSheet indexes the remaining sheets', async () => {
+    const { blob } = await exportWorkbook({ sheets: [unnamed, null, { ...people, data: [{ name: 'Grace', age: 85 }] }], activeSheet: 1 }, { download: false });
+    const { workbook } = await read(blob as Blob);
+    expect(workbook.sheets.map((s) => s.name)).toEqual(['Sheet1', 'Sheet2']);
+    expect(workbook.activeSheet).toBe(1);
+    expect(await values(blob, 1)).toEqual([['Name', 'Age'], ['Grace', 85]]);
+  });
+});
+
+// RDE-9 item 4: a filename that is not a string is refused before anything is built.
+describe('filename check', () => {
+  it.each(['exportDataset', 'exportWorkbook'] as const)('%s: a number rejects with a TypeError naming filename, before building', async (fn) => {
+    const onProgress = vi.fn();
+    const value = vi.fn((r: { name: string }) => r.name);
+    const ds = { columns: [{ title: 'Name', value }], data: [{ name: 'Ada' }] };
+    const options = { filename: 42 as never, download: false, onProgress };
+    const err = await (fn === 'exportDataset' ? exportDataset(ds, options) : exportWorkbook({ sheets: [ds] }, options)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as Error).message).toMatch(/filename must be a string/);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(value).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 'export.xlsx'],
+    [null, 'export.xlsx'],
+    ['', 'export.xlsx'],
+    ['  ', 'export.xlsx'],
+    ['report.XLSX', 'report.XLSX'],
+  ] as const)('%j still gives %s', async (filename, expected) => {
+    const result = await exportDataset(people, { filename: filename as string | undefined, download: false });
+    expect(result.filename).toBe(expected);
+  });
+});
+
+// A String object worked as a filename on 1.0.0 (it was only trimmed), so it keeps working:
+// the download name is exactly 1.0.0's, and nothing after the check sees the object.
+describe('filename check: String objects', () => {
+  class NamedString extends String {}
+  const stringObjects: Array<[string, () => unknown, string, string]> = [
+    // label, filename, name as xlsx, name as csv (both as 1.0.0 gives them)
+    ["new String('x.xlsx')", () => new String('x.xlsx'), 'x.xlsx', 'x.xlsx.csv'],
+    ["new String('')", () => new String(''), 'export.xlsx', 'export.csv'],
+    ["new String('  ')", () => new String('  '), 'export.xlsx', 'export.csv'],
+    ["new String(' Report.XLSX ')", () => new String(' Report.XLSX '), 'Report.XLSX', 'Report.XLSX.csv'],
+    ['a String subclass instance', () => new NamedString('sub'), 'sub.xlsx', 'sub.csv'],
+    // From another realm (an iframe in a browser): instanceof String is false there.
+    ['a String object from another realm', () => runInNewContext("new String('realm.xlsx')"), 'realm.xlsx', 'realm.xlsx.csv'],
+  ];
+
+  it.each(stringObjects)('%s: exportDataset and exportWorkbook download under 1.0.0\'s name', async (_label, make, xlsx, csv) => {
+    const a = await exportDataset(people, { filename: make() as string });
+    const b = await exportWorkbook({ sheets: [people] }, { filename: make() as string, format: 'csv' });
+    expect([a.filename, b.filename]).toEqual([xlsx, csv]);
+    expect(downloadMock.mock.calls.map((c) => c[1])).toEqual([xlsx, csv]);
+    for (const [, name] of downloadMock.mock.calls) expect(typeof name).toBe('string');
+  });
+
+  it('the cross-realm stand-in really is another realm\'s String object', () => {
+    const value = runInNewContext("new String('realm.xlsx')") as unknown;
+    expect(value instanceof String).toBe(false);
+    expect(Object.prototype.toString.call(value)).toBe('[object String]');
+  });
+
+  it.each([
+    ['a number', 42],
+    ['a boolean', true],
+    ['a plain object', {}],
+    ['an object that only claims to be a String', { [Symbol.toStringTag]: 'String' }],
+    ['an array', ['a.xlsx']],
+    ['a symbol', Symbol('a')],
+    ['a function', () => 'a.xlsx'],
+  ])('%s still rejects with a TypeError before building', async (_label, filename) => {
+    const onProgress = vi.fn();
+    const value = vi.fn((r: { name: string }) => r.name);
+    const ds = { columns: [{ title: 'Name', value }], data: [{ name: 'Ada' }] };
+    for (const run of [
+      () => exportDataset(ds, { filename: filename as never, download: false, onProgress }),
+      () => exportWorkbook({ sheets: [ds] }, { filename: filename as never, download: false, onProgress }),
+    ]) {
+      const err = await run().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TypeError);
+      expect((err as Error).message).toMatch(/filename must be a string/);
+    }
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(value).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
   });
 });
 
