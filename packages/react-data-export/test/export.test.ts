@@ -168,6 +168,51 @@ describe('exportWorkbook', () => {
   });
 });
 
+// RDE-9 item 2: sheets without a name get the lowest free Sheet<n>, in order.
+describe('exportWorkbook: sheets without a name', () => {
+  const unnamed = people;
+  async function names(sheets: Parameters<typeof exportWorkbook>[0]['sheets']): Promise<string[]> {
+    const { blob } = await exportWorkbook({ sheets }, { download: false });
+    const { workbook } = await read(blob as Blob);
+    return workbook.sheets.map((s) => s.name);
+  }
+
+  it('two unnamed sheets (one conditional sheet skipped) are Sheet1 and Sheet2', async () => {
+    expect(await names([unnamed, false, unnamed])).toEqual(['Sheet1', 'Sheet2']);
+  });
+
+  it('explicit names are kept and skipped when numbering', async () => {
+    expect(await names([{ ...people, name: 'Sales' }, unnamed])).toEqual(['Sales', 'Sheet1']);
+    expect(await names([{ ...people, name: 'Sheet2' }, unnamed, unnamed])).toEqual(['Sheet2', 'Sheet1', 'Sheet3']);
+  });
+
+  it('names are compared case-insensitively', async () => {
+    expect(await names([{ ...people, name: 'sheet1' }, unnamed])).toEqual(['sheet1', 'Sheet2']);
+  });
+
+  it('one unnamed sheet is still Sheet1', async () => {
+    expect(await names([unnamed])).toEqual(['Sheet1']);
+  });
+
+  it('a blocks sheet without a name is numbered the same way', async () => {
+    expect(await names([unnamed, { blocks: [people] }])).toEqual(['Sheet1', 'Sheet2']);
+  });
+
+  it('two equal explicit names still reject with DUPLICATE_SHEET_NAME', async () => {
+    const err = await exportWorkbook({ sheets: [{ ...people, name: 'A' }, { ...people, name: 'A' }] }, { download: false }).catch((e: unknown) => e);
+    expect(isExcelError(err)).toBe(true);
+    expect((err as { code?: string }).code).toBe('DUPLICATE_SHEET_NAME');
+  });
+
+  it('activeSheet indexes the remaining sheets', async () => {
+    const { blob } = await exportWorkbook({ sheets: [unnamed, null, { ...people, data: [{ name: 'Grace', age: 85 }] }], activeSheet: 1 }, { download: false });
+    const { workbook } = await read(blob as Blob);
+    expect(workbook.sheets.map((s) => s.name)).toEqual(['Sheet1', 'Sheet2']);
+    expect(workbook.activeSheet).toBe(1);
+    expect(await values(blob, 1)).toEqual([['Name', 'Age'], ['Grace', 85]]);
+  });
+});
+
 describe('resolveFilename', () => {
   it.each([
     [undefined, 'xlsx', 'export.xlsx'],

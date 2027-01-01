@@ -181,10 +181,28 @@ export async function exportDataset<T>(
   return writeAndSave([sheet], undefined, warnings, exportOptions, format);
 }
 
+/**
+ * Internal: the specs, with every sheet that has no `name` given the lowest
+ * `Sheet<n>` not taken by an explicit name or an earlier unnamed sheet
+ * (compared case-insensitively, as Excel does). Explicit names are kept as
+ * given. Without this every unnamed sheet would default to `Sheet1`.
+ */
+function nameUnnamedSheets(specs: Array<SheetSpec<any>>): Array<SheetSpec<any>> {
+  const taken = new Set<string>();
+  for (const s of specs) if (typeof s.name === 'string') taken.add(s.name.toLowerCase());
+  let n = 1;
+  return specs.map((s) => {
+    if (s.name !== undefined) return s;
+    while (taken.has(`sheet${n}`)) n++;
+    taken.add(`sheet${n}`);
+    return { ...s, name: `Sheet${n}` };
+  });
+}
+
 /** Builds every sheet of `spec` (falsy entries skipped) and exports the workbook. */
 export async function exportWorkbook(spec: WorkbookSpec, options: ExportOptions = {}): Promise<ExportResult> {
   const format = formatOf(options);
-  const specs = spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s));
+  const specs = nameUnnamedSheets(spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s)));
   if (format === 'csv' && specs.length !== 1) {
     throw new TypeError(`react-data-export: a CSV file holds one sheet; this workbook has ${specs.length}`);
   }

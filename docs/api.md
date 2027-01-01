@@ -166,7 +166,7 @@ Details:
   - `'report'` with xlsx gives `report.xlsx`; `'report.xlsx'` stays as it is; `'report.csv'` with xlsx gives `report.csv.xlsx`. The format decides the extension, never the name.
   - No other changes are made, and browsers sanitise `download` names themselves.
   - An empty name, after trimming, falls back to `'export'`.
-- **Sheet names.** An invalid name throws `INVALID_SHEET_NAME`, as in javascript-excel (its §12 Q19). Callers with user-supplied names use the re-exported `sanitizeSheetName`.
+- **Sheet names.** An invalid name throws `INVALID_SHEET_NAME`, as in javascript-excel (its §12 Q19). Callers with user-supplied names use the re-exported `sanitizeSheetName`. In `exportWorkbook`, sheets without `name` are called `Sheet1`, `Sheet2`, … in order, skipping any name you gave another sheet.
 - **Validation** happens in javascript-excel. A bad column definition throws `INVALID_COLUMN` from `fromDataset`, and invalid workbook input throws `ValidationError` from the writer. The promise rejects with that error, unchanged.
 - **Without a DOM** (SSR, tests without jsdom, workers), `download: true` rejects with javascript-excel's `ENVIRONMENT_UNSUPPORTED`, and `download: false` works. For server-side file generation, use javascript-excel directly (`fromDataset` + `toUint8Array`); react-data-export is for the browser.
 
