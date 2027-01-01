@@ -4,6 +4,7 @@
 import { isExcelError, type ExcelWarning, type Progress } from 'javascript-excel';
 import { download } from 'javascript-excel/dom';
 import { read } from 'javascript-excel/read';
+import { runInNewContext } from 'node:vm';
 import { exportDataset, exportWorkbook, resolveFilename } from '../src/export';
 
 vi.mock('javascript-excel/dom', () => ({ download: vi.fn() }));
@@ -314,6 +315,61 @@ describe('filename check', () => {
   ] as const)('%j still gives %s', async (filename, expected) => {
     const result = await exportDataset(people, { filename: filename as string | undefined, download: false });
     expect(result.filename).toBe(expected);
+  });
+});
+
+// A String object worked as a filename on 1.0.0 (it was only trimmed), so it keeps working:
+// the download name is exactly 1.0.0's, and nothing after the check sees the object.
+describe('filename check: String objects', () => {
+  class NamedString extends String {}
+  const stringObjects: Array<[string, () => unknown, string, string]> = [
+    // label, filename, name as xlsx, name as csv (both as 1.0.0 gives them)
+    ["new String('x.xlsx')", () => new String('x.xlsx'), 'x.xlsx', 'x.xlsx.csv'],
+    ["new String('')", () => new String(''), 'export.xlsx', 'export.csv'],
+    ["new String('  ')", () => new String('  '), 'export.xlsx', 'export.csv'],
+    ["new String(' Report.XLSX ')", () => new String(' Report.XLSX '), 'Report.XLSX', 'Report.XLSX.csv'],
+    ['a String subclass instance', () => new NamedString('sub'), 'sub.xlsx', 'sub.csv'],
+    // From another realm (an iframe in a browser): instanceof String is false there.
+    ['a String object from another realm', () => runInNewContext("new String('realm.xlsx')"), 'realm.xlsx', 'realm.xlsx.csv'],
+  ];
+
+  it.each(stringObjects)('%s: exportDataset and exportWorkbook download under 1.0.0\'s name', async (_label, make, xlsx, csv) => {
+    const a = await exportDataset(people, { filename: make() as string });
+    const b = await exportWorkbook({ sheets: [people] }, { filename: make() as string, format: 'csv' });
+    expect([a.filename, b.filename]).toEqual([xlsx, csv]);
+    expect(downloadMock.mock.calls.map((c) => c[1])).toEqual([xlsx, csv]);
+    for (const [, name] of downloadMock.mock.calls) expect(typeof name).toBe('string');
+  });
+
+  it('the cross-realm stand-in really is another realm\'s String object', () => {
+    const value = runInNewContext("new String('realm.xlsx')") as unknown;
+    expect(value instanceof String).toBe(false);
+    expect(Object.prototype.toString.call(value)).toBe('[object String]');
+  });
+
+  it.each([
+    ['a number', 42],
+    ['a boolean', true],
+    ['a plain object', {}],
+    ['an object that only claims to be a String', { [Symbol.toStringTag]: 'String' }],
+    ['an array', ['a.xlsx']],
+    ['a symbol', Symbol('a')],
+    ['a function', () => 'a.xlsx'],
+  ])('%s still rejects with a TypeError before building', async (_label, filename) => {
+    const onProgress = vi.fn();
+    const value = vi.fn((r: { name: string }) => r.name);
+    const ds = { columns: [{ title: 'Name', value }], data: [{ name: 'Ada' }] };
+    for (const run of [
+      () => exportDataset(ds, { filename: filename as never, download: false, onProgress }),
+      () => exportWorkbook({ sheets: [ds] }, { filename: filename as never, download: false, onProgress }),
+    ]) {
+      const err = await run().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TypeError);
+      expect((err as Error).message).toMatch(/filename must be a string/);
+    }
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(value).not.toHaveBeenCalled();
+    expect(downloadMock).not.toHaveBeenCalled();
   });
 });
 

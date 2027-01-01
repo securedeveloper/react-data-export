@@ -83,14 +83,26 @@ export function formatOf(options: ExportOptions): ExportFormat {
 }
 
 /**
- * Internal: refuses a `filename` that is not a string (untyped callers) before
- * anything is built. `undefined` and `null` mean the default name.
+ * Internal: the options with `filename` checked before anything is built. A
+ * string, `undefined` or `null` (the default name) passes. A String object
+ * (`new String(...)`, a subclass, or one from another realm such as an iframe)
+ * passes as its string value, so nothing after this check sees the object.
+ * Anything else (untyped callers) is refused with a TypeError.
  */
-export function checkFilename(options: ExportOptions): void {
-  const { filename } = options as { filename?: unknown };
-  if (filename !== undefined && filename !== null && typeof filename !== 'string') {
-    throw new TypeError(`react-data-export: filename must be a string, got ${typeof filename}`);
+export function checkFilename<O extends ExportOptions>(options: O): O {
+  const given: unknown = (options as { filename?: unknown }).filename;
+  if (given === undefined || given === null || typeof given === 'string') return options;
+  if (typeof given === 'object') {
+    let value: string | undefined;
+    try {
+      // Succeeds only for real String objects, whatever their realm.
+      value = String.prototype.valueOf.call(given);
+    } catch {
+      value = undefined;
+    }
+    if (value !== undefined) return { ...options, filename: value };
   }
+  throw new TypeError(`react-data-export: filename must be a string, got ${typeof given}`);
 }
 
 // Declared here, not through @types/node: consumers' types must not depend on Node's.
@@ -184,9 +196,10 @@ export async function exportDataset<T>(
   dataset: Dataset<T>,
   options: ExportOptions & DatasetOptions<T> = {},
 ): Promise<ExportResult> {
-  const { exportOptions, rest } = splitOptions(options);
-  const format = formatOf(exportOptions);
-  checkFilename(exportOptions);
+  const split = splitOptions(options);
+  const { rest } = split;
+  const format = formatOf(split.exportOptions);
+  const exportOptions = checkFilename(split.exportOptions);
   await startExport(exportOptions.signal);
   const warnings: ExcelWarning[] = [];
   const sheet = fromDataset(dataset, { ...rest, onWarning: collecting(warnings, rest.onWarning) });
@@ -213,9 +226,9 @@ function sheetNames(options: Array<{ name?: unknown }>): Array<string | undefine
 }
 
 /** Builds every sheet of `spec` (falsy entries skipped) and exports the workbook. */
-export async function exportWorkbook(spec: WorkbookSpec, options: ExportOptions = {}): Promise<ExportResult> {
-  const format = formatOf(options);
-  checkFilename(options);
+export async function exportWorkbook(spec: WorkbookSpec, given: ExportOptions = {}): Promise<ExportResult> {
+  const format = formatOf(given);
+  const options = checkFilename(given);
   const specs = spec.sheets.filter((s): s is SheetSpec<any> => Boolean(s));
   if (format === 'csv' && specs.length !== 1) {
     throw new TypeError(`react-data-export: a CSV file holds one sheet; this workbook has ${specs.length}`);

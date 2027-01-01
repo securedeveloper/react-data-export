@@ -196,6 +196,20 @@ describe('useExcelExport', () => {
     expect(stateText()).toMatch(/^error\|-\|react-data-export: filename must be a string/);
   });
 
+  it.each([
+    ["new String('x.xlsx')", () => new String('x.xlsx'), 'x.xlsx'],
+    ["new String('')", () => new String(''), 'export.xlsx'],
+    ["new String('  ')", () => new String('  '), 'export.xlsx'],
+  ])('a String object filename (%s) exports under 1.0.0\'s name', async (_label, make, expected) => {
+    const api: { current: UseExcelExport | null } = { current: null };
+    render(<HookProbe api={api} />);
+    await act(async () => {
+      await api.current!.exportDataset(people, { filename: make() as unknown as string });
+    });
+    expect(stateText()).toBe(`done|${expected}|-`);
+    expect(downloadMock.mock.calls.map((c) => c[1])).toEqual([expected]);
+  });
+
   it('unmounting aborts running exports and updates no state', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const api: { current: UseExcelExport | null } = { current: null };

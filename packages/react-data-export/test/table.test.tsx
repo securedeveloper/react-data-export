@@ -81,6 +81,16 @@ describe('exportTable', () => {
     expect(downloadMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["new String('x.xlsx')", () => new String('x.xlsx'), 'x.xlsx'],
+    ["new String('')", () => new String(''), 'export.xlsx'],
+    ["new String('  ')", () => new String('  '), 'export.xlsx'],
+  ])('a String object filename (%s) downloads under 1.0.0\'s name', async (_label, make, expected) => {
+    const result = await exportTable(makeTable(), { filename: make() as unknown as string });
+    expect(result.filename).toBe(expected);
+    expect(downloadMock).toHaveBeenCalledWith(result.blob, expected);
+  });
+
   it('an empty ref rejects with a TypeError before building', async () => {
     const err = await exportTable({ current: null }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TypeError);
