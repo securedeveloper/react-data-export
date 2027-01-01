@@ -11,7 +11,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { sanitizeSheetName, type ExcelWarning, type Sheet } from 'javascript-excel';
+import { sanitizeSheetName, ValidationError, type ExcelWarning, type Sheet } from 'javascript-excel';
 import { isDev, startExport, writeAndSave, type ExportFormat, type ExportOptions, type ExportResult } from '../export';
 import { runForTrigger } from '../excel-export';
 import { useExportRunner } from '../use-excel-export';
@@ -130,6 +130,9 @@ export async function exportLegacy(props: ExcelFileProps, options: ExportOptions
   await startExport(options.signal);
   const warnings: ExcelWarning[] = [];
   const sheets = buildSheets(props.children, (w) => warnings.push(w));
+  // The xlsx writer rejects an empty workbook with this error; the CSV writer
+  // would fail on the missing sheet with a TypeError instead.
+  if (sheets.length === 0) throw new ValidationError('NO_SHEETS', 'A workbook needs at least one sheet.');
   if (format === 'csv' && sheets.length > 1) {
     warnOnce('csv-sheets', `a CSV file holds one sheet; only the first of ${sheets.length} is written.`);
   }
